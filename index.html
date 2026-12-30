@@ -152,6 +152,102 @@
       const [quickTitle, setQuickTitle] = useState('');
       const [quickCategory, setQuickCategory] = useState('Personal & Home');
       const [quickPriority, setQuickPriority] = useState('P2 - High');
+      const [isListening, setIsListening] = useState(false);
+
+      const parseDictatedTask = (rawText) => {
+        const lower = rawText.toLowerCase();
+        let priority = quickPriority;
+        let category = activeView === 'personal' ? 'Personal & Home' : quickCategory;
+        let tag = '';
+        let dueDate = '';
+
+        if (/\b(p1|critical|urgent|asap|emergency)\b/.test(lower)) priority = 'P1 - Critical';
+        else if (/\b(p2|high priority|important|high)\b/.test(lower)) priority = 'P2 - High';
+        else if (/\b(p3|medium)\b/.test(lower)) priority = 'P3 - Medium';
+        else if (/\b(p4|low priority|someday|low)\b/.test(lower)) priority = 'P4 - Low';
+
+        if (/\b(fsa|benefits|claim|carolina|doctor|dentist|home|personal|resume|career)\b/.test(lower)) {
+          category = 'Personal & Home';
+          if (/\b(fsa|benefits|claim)\b/.test(lower)) tag = 'Benefits & FSA';
+          else if (/\b(resume|career|about me)\b/.test(lower)) tag = 'Career & Brand';
+        } else if (/\b(work|project|meeting|geotech|boring|mion|client|email)\b/.test(lower)) {
+          category = 'Work / Projects';
+        } else if (/\b(finance|bill|tax|bank|invoice|pay)\b/.test(lower)) {
+          category = 'Finance';
+        } else if (/\b(gym|workout|health|run|medication)\b/.test(lower)) {
+          category = 'Health & Wellness';
+        }
+
+        const today = new Date();
+        if (/\btoday\b/.test(lower)) {
+          dueDate = today.toISOString().split('T')[0];
+        } else if (/\btomorrow\b/.test(lower)) {
+          const tmr = new Date(today);
+          tmr.setDate(tmr.getDate() + 1);
+          dueDate = tmr.toISOString().split('T')[0];
+        } else if (/\b(end of year|year end|year-end|december 31|dec 31)\b/.test(lower)) {
+          dueDate = `${today.getFullYear()}-12-31`;
+        }
+
+        const cleanedTitle = rawText
+          .replace(/\b(add a task|create a task|remind me to|new task|p1|p2|p3|p4|urgent|critical|high priority|low priority)\b/gi, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+
+        return {
+          title: cleanedTitle || rawText.trim(),
+          category,
+          priority,
+          tag,
+          dueDate
+        };
+      };
+
+      const handleVoiceDictate = () => {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          setQuickTitle('Voice dictation not supported in this browser.');
+          return;
+        }
+        if (isListening) {
+          setIsListening(false);
+          return;
+        }
+        try {
+          const recognition = new SpeechRecognition();
+          recognition.lang = 'en-US';
+          recognition.interimResults = false;
+          recognition.maxAlternatives = 1;
+          setIsListening(true);
+
+          recognition.onresult = (event) => {
+            const transcript = event.results?.[0]?.[0]?.transcript || '';
+            if (transcript) {
+              const parsed = parseDictatedTask(transcript);
+              const newTask = {
+                id: `task-${Date.now()}`,
+                title: parsed.title,
+                description: `Dictated: "${transcript}"`,
+                category: parsed.category,
+                tag: parsed.tag,
+                priority: parsed.priority,
+                status: 'To Do',
+                dueDate: parsed.dueDate,
+                assignee: 'Dan',
+                notes: '',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+              };
+              persistLocal([newTask, ...tasks]);
+            }
+          };
+          recognition.onerror = () => setIsListening(false);
+          recognition.onend = () => setIsListening(false);
+          recognition.start();
+        } catch (err) {
+          setIsListening(false);
+        }
+      };
 
       const [editingTask, setEditingTask] = useState(null);
       const [copied, setCopied] = useState(false);
@@ -364,12 +460,27 @@
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
                   placeholder={
-                    activeView === 'personal'
-                      ? 'Quick add a personal task...'
-                      : 'Quick add a task (work or personal)...'
+                    isListening
+                      ? 'Listening... speak your task now'
+                      : activeView === 'personal'
+                      ? 'Quick add or dictate a personal task...'
+                      : 'Quick add or dictate a task (work or personal)...'
                   }
                   className="flex-1 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+                <button
+                  type="button"
+                  onClick={handleVoiceDictate}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                    isListening
+                      ? 'bg-red-600 text-white border-red-600 animate-pulse'
+                      : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                  }`}
+                  title="Dictate task with voice"
+                >
+                  <Icon name={isListening ? 'mic-off' : 'mic'} className="w-4 h-4" />
+                  {isListening ? 'Listening...' : 'Dictate'}
+                </button>
                 {activeView !== 'personal' && (
                   <select
                     value={quickCategory}
